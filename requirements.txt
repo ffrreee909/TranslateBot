@@ -1,0 +1,7 @@
+defusedxml>=0.7.1,<1
+httpx>=0.27,<0.29
+lameenc>=1.8,<2
+Pillow>=11,<13
+piper-tts>=1.9,<2
+pypdfium2>=5.15,<6
+python-telegram-bot>=22.8,<23

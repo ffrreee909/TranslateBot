@@ -1,0 +1,342 @@
+{
+  "en": {
+    "name": "en_US-ljspeech-medium",
+    "files": {
+      "en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx": {
+        "size_bytes": 63531379,
+        "md5_digest": "109d552e9dd78d92d1169a7edd6de38d"
+      },
+      "en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx.json": {
+        "size_bytes": 4972,
+        "md5_digest": "0668112b8b3ac5bb4b12c2b1a366776a"
+      },
+      "en/en_US/ljspeech/medium/MODEL_CARD": {
+        "size_bytes": 517,
+        "md5_digest": "5ad31d314786587d4f97effb0b716d61"
+      }
+    }
+  },
+  "de": {
+    "name": "de_DE-thorsten-medium",
+    "files": {
+      "de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx": {
+        "size_bytes": 63221984,
+        "md5_digest": "e2fe077168bfe802e951e717dfa85873"
+      },
+      "de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx.json": {
+        "size_bytes": 6455,
+        "md5_digest": "dac4f7530c978753aeb40f214245659f"
+      },
+      "de/de_DE/thorsten/medium/MODEL_CARD": {
+        "size_bytes": 427,
+        "md5_digest": "77302e0f4569b902d16e49db4a43492d"
+      }
+    }
+  },
+  "ru": {
+    "name": "ru_RU-dmitri-medium",
+    "files": {
+      "ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx": {
+        "size_bytes": 63221984,
+        "md5_digest": "3f68914893fb107c454fd05e80196981"
+      },
+      "ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx.json": {
+        "size_bytes": 6197,
+        "md5_digest": "7ba9b8c1470022d238b09c997bd46a9f"
+      },
+      "ru/ru_RU/dmitri/medium/MODEL_CARD": {
+        "size_bytes": 454,
+        "md5_digest": "970ea746486a886c50e303322cfc6b98"
+      }
+    }
+  },
+  "ro": {
+    "name": "ro_RO-mihai-medium",
+    "files": {
+      "ro/ro_RO/mihai/medium/ro_RO-mihai-medium.onnx": {
+        "size_bytes": 63221984,
+        "md5_digest": "0bc450dbffc894f5ed27bc7f61b4e3a2"
+      },
+      "ro/ro_RO/mihai/medium/ro_RO-mihai-medium.onnx.json": {
+        "size_bytes": 6164,
+        "md5_digest": "b5c3c1b7599225760ba8485ea5bb60dc"
+      },
+      "ro/ro_RO/mihai/medium/MODEL_CARD": {
+        "size_bytes": 420,
+        "md5_digest": "007d6effa9dbef0ce2875a096cdd4d1f"
+      }
+    }
+  },
+  "uk": {
+    "name": "uk_UA-lada-medium",
+    "files": {
+      "uk/uk_UA/lada/medium/uk_UA-lada-medium.onnx": {
+        "size_bytes": 63221984,
+        "md5_digest": "749a5da333d48b7336a77808e1628e6c"
+      },
+      "uk/uk_UA/lada/medium/uk_UA-lada-medium.onnx.json": {
+        "size_bytes": 6159,
+        "md5_digest": "0cd87beb6238d2ba40b7c763a32f079d"
+      },
+      "uk/uk_UA/lada/medium/MODEL_CARD": {
+        "size_bytes": 661,
+        "md5_digest": "5170f5e381bd81fb2b08ff54a6ab53b3"
+      }
+    }
+  },
+  "fr": {
+    "name": "fr_FR-siwis-medium",
+    "files": {
+      "fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx": {
+        "size_bytes": 63221984,
+        "md5_digest": "bb8456dcd54ce8143ee62c19bf2d4b41"
+      },
+      "fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx.json": {
+        "size_bytes": 6369,
+        "md5_digest": "9b6d1fac88510aa90c0cfc5a74e224fe"
+      },
+      "fr/fr_FR/siwis/medium/MODEL_CARD": {
+        "size_bytes": 502,
+        "md5_digest": "e91cf50daa58d5ef95d1c8fe3caf2099"
+      }
+    }
+  },
+  "es": {
+    "name": "es_ES-sharvard-medium",
+    "files": {
+      "es/es_ES/sharvard/medium/es_ES-sharvard-medium.onnx": {
+        "size_bytes": 76753841,
+        "md5_digest": "f1c228def498dbfefe3b946369510748"
+      },
+      "es/es_ES/sharvard/medium/es_ES-sharvard-medium.onnx.json": {
+        "size_bytes": 6160,
+        "md5_digest": "aa08e0069d839544e3384e39cc9f8b98"
+      },
+      "es/es_ES/sharvard/medium/MODEL_CARD": {
+        "size_bytes": 882,
+        "md5_digest": "5cd74e9291699a86c89ce713d4de5cb6"
+      }
+    }
+  },
+  "ar": {
+    "name": "ar_JO-clartts-medium",
+    "files": {
+      "ar/ar_JO/clartts/medium/ar_JO-clartts-medium.onnx": {
+        "size_bytes": 63221984,
+        "md5_digest": "015df36143e7a9dc74d9623477cdbe2b"
+      },
+      "ar/ar_JO/clartts/medium/ar_JO-clartts-medium.onnx.json": {
+        "size_bytes": 6064,
+        "md5_digest": "40b1cbcc7a8694547df49ebdbe2e5e25"
+      },
+      "ar/ar_JO/clartts/medium/MODEL_CARD": {
+        "size_bytes": 546,
+        "md5_digest": "32d0dfc720bb34482408e0408542249e"
+      }
+    }
+  },
+  "it": {
+    "name": "it_IT-paola-medium",
+    "files": {
+      "it/it_IT/paola/medium/it_IT-paola-medium.onnx": {
+        "size_bytes": 63221984,
+        "md5_digest": "a30ce2075673dad72e1b80847ba47543"
+      },
+      "it/it_IT/paola/medium/it_IT-paola-medium.onnx.json": {
+        "size_bytes": 6114,
+        "md5_digest": "f1cd952cef30216fe657e162f3404512"
+      },
+      "it/it_IT/paola/medium/MODEL_CARD": {
+        "size_bytes": 452,
+        "md5_digest": "cbbb9bb1e0c8a6dc4058fb9ea5c5fadc"
+      }
+    }
+  },
+  "pt": {
+    "name": "pt_BR-cadu-medium",
+    "files": {
+      "pt/pt_BR/cadu/medium/pt_BR-cadu-medium.onnx": {
+        "size_bytes": 63221984,
+        "md5_digest": "323b2ccfbe2d82de949cac94813855e7"
+      },
+      "pt/pt_BR/cadu/medium/pt_BR-cadu-medium.onnx.json": {
+        "size_bytes": 6256,
+        "md5_digest": "b07e0a48e257d9472623d7f204efdb87"
+      },
+      "pt/pt_BR/cadu/medium/MODEL_CARD": {
+        "size_bytes": 420,
+        "md5_digest": "f03218fb1cfebb66923119687c190939"
+      }
+    }
+  },
+  "pl": {
+    "name": "pl_PL-gosia-medium",
+    "files": {
+      "pl/pl_PL/gosia/medium/pl_PL-gosia-medium.onnx": {
+        "size_bytes": 63221984,
+        "md5_digest": "5c52ba9b689945eb1b4efa7531d6cb49"
+      },
+      "pl/pl_PL/gosia/medium/pl_PL-gosia-medium.onnx.json": {
+        "size_bytes": 6131,
+        "md5_digest": "5fc8335375e53d5bee8bb99363a78fe0"
+      },
+      "pl/pl_PL/gosia/medium/MODEL_CARD": {
+        "size_bytes": 452,
+        "md5_digest": "d4259561065a9f2f996e1792844e834c"
+      }
+    }
+  },
+  "zh": {
+    "name": "zh_CN-chaowen-medium",
+    "files": {
+      "zh/zh_CN/chaowen/medium/zh_CN-chaowen-medium.onnx": {
+        "size_bytes": 63221984,
+        "md5_digest": "6a5fa2ac1cdacad3deb10eb60844a35d"
+      },
+      "zh/zh_CN/chaowen/medium/zh_CN-chaowen-medium.onnx.json": {
+        "size_bytes": 4360,
+        "md5_digest": "6f17b303f822019552ca45568ba62f3c"
+      },
+      "zh/zh_CN/chaowen/medium/MODEL_CARD": {
+        "size_bytes": 472,
+        "md5_digest": "d681d121e12f168a1c5d080143b7d02d"
+      }
+    }
+  },
+  "ja": {
+    "name": "ja_JP-kokoro-medium",
+    "files": {
+      "ja/ja_JP/kokoro/medium/ja_JP-kokoro-medium.onnx": {
+        "size_bytes": 63221984,
+        "md5_digest": "3e387f5de071665a2184e689711b11c3"
+      },
+      "ja/ja_JP/kokoro/medium/ja_JP-kokoro-medium.onnx.json": {
+        "size_bytes": 5994,
+        "md5_digest": "9055bd2abc51d82a980d282731d189c1"
+      },
+      "ja/ja_JP/kokoro/medium/MODEL_CARD": {
+        "size_bytes": 528,
+        "md5_digest": "1ac24dd2e6880ee65500b5db85ad89fb"
+      }
+    }
+  },
+  "nl": {
+    "name": "nl_NL-pim-medium",
+    "files": {
+      "nl/nl_NL/pim/medium/nl_NL-pim-medium.onnx": {
+        "size_bytes": 63221984,
+        "md5_digest": "c494ac660a19ab87c7099ca66f619328"
+      },
+      "nl/nl_NL/pim/medium/nl_NL-pim-medium.onnx.json": {
+        "size_bytes": 6288,
+        "md5_digest": "0ead1c021e41c7c3a3889010c5357c75"
+      },
+      "nl/nl_NL/pim/medium/MODEL_CARD": {
+        "size_bytes": 420,
+        "md5_digest": "28d4d1ae31cefa5484262e811124ad6a"
+      }
+    }
+  },
+  "cs": {
+    "name": "cs_CZ-jirka-medium",
+    "files": {
+      "cs/cs_CZ/jirka/medium/cs_CZ-jirka-medium.onnx": {
+        "size_bytes": 63221984,
+        "md5_digest": "401f2032bfcd322626560c92462a211d"
+      },
+      "cs/cs_CZ/jirka/medium/cs_CZ-jirka-medium.onnx.json": {
+        "size_bytes": 6154,
+        "md5_digest": "a7fd2172d55ad75dccd398adb0494698"
+      },
+      "cs/cs_CZ/jirka/medium/MODEL_CARD": {
+        "size_bytes": 459,
+        "md5_digest": "0073c84800fd3eb1853cb0ce66f3f104"
+      }
+    }
+  },
+  "hu": {
+    "name": "hu_HU-anna-medium",
+    "files": {
+      "hu/hu_HU/anna/medium/hu_HU-anna-medium.onnx": {
+        "size_bytes": 63221984,
+        "md5_digest": "1d3fdb2f6718786c897d529801935706"
+      },
+      "hu/hu_HU/anna/medium/hu_HU-anna-medium.onnx.json": {
+        "size_bytes": 6106,
+        "md5_digest": "c2030d63dea2d058057cd49fda8ee8fe"
+      },
+      "hu/hu_HU/anna/medium/MODEL_CARD": {
+        "size_bytes": 455,
+        "md5_digest": "51a5489eeb51edfd35efe368085f268a"
+      }
+    }
+  },
+  "sv": {
+    "name": "sv_SE-alma-medium",
+    "files": {
+      "sv/sv_SE/alma/medium/sv_SE-alma-medium.onnx": {
+        "size_bytes": 63434611,
+        "md5_digest": "93c03e7c0e2f21e78d123a3ee82d54c1"
+      },
+      "sv/sv_SE/alma/medium/sv_SE-alma-medium.onnx.json": {
+        "size_bytes": 6059,
+        "md5_digest": "658c543eee20a73194baeeef032eb190"
+      },
+      "sv/sv_SE/alma/medium/MODEL_CARD": {
+        "size_bytes": 462,
+        "md5_digest": "1b75b90a6acee62f25b393fd16d3d101"
+      }
+    }
+  },
+  "da": {
+    "name": "da_DK-talesyntese-medium",
+    "files": {
+      "da/da_DK/talesyntese/medium/da_DK-talesyntese-medium.onnx": {
+        "size_bytes": 63201294,
+        "md5_digest": "9c05494a3e0c1136337581e01222395d"
+      },
+      "da/da_DK/talesyntese/medium/da_DK-talesyntese-medium.onnx.json": {
+        "size_bytes": 4878,
+        "md5_digest": "8a56843f52992e490f062e68c14fa193"
+      },
+      "da/da_DK/talesyntese/medium/MODEL_CARD": {
+        "size_bytes": 308,
+        "md5_digest": "628cc03fca8f5d2c454824d6252955ad"
+      }
+    }
+  },
+  "fi": {
+    "name": "fi_FI-harri-medium",
+    "files": {
+      "fi/fi_FI/harri/medium/fi_FI-harri-medium.onnx": {
+        "size_bytes": 63221984,
+        "md5_digest": "fb33320d3cc15c9a286181e5880ad130"
+      },
+      "fi/fi_FI/harri/medium/fi_FI-harri-medium.onnx.json": {
+        "size_bytes": 6079,
+        "md5_digest": "7f460beb64d60d53ed38a6b4196fa622"
+      },
+      "fi/fi_FI/harri/medium/MODEL_CARD": {
+        "size_bytes": 446,
+        "md5_digest": "7efdb5428265fff98f23a861b418857c"
+      }
+    }
+  },
+  "bg": {
+    "name": "bg_BG-dimitar-medium",
+    "files": {
+      "bg/bg_BG/dimitar/medium/bg_BG-dimitar-medium.onnx": {
+        "size_bytes": 63221984,
+        "md5_digest": "390962e2e64fdba8c6c889a8bcbffee4"
+      },
+      "bg/bg_BG/dimitar/medium/bg_BG-dimitar-medium.onnx.json": {
+        "size_bytes": 6107,
+        "md5_digest": "0baf0ec5f1d2ba0f0103c2274d42bbca"
+      },
+      "bg/bg_BG/dimitar/medium/MODEL_CARD": {
+        "size_bytes": 425,
+        "md5_digest": "24be79e5a74d4539be9d0454e76d4cb3"
+      }
+    }
+  }
+}

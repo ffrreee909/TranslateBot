@@ -1,0 +1,17 @@
+.env
+.env.*
+*.env
+*.key
+*.pem
+*.log
+*.pid
+*.onnx
+*.onnx.json
+*.gguf
+voices/
+__pycache__/
+.venv/
+*.docx
+*.pdf
+translation*.txt
+running.json
