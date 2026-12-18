@@ -69,6 +69,11 @@ ExecStart=/opt/translatebot/.venv/bin/python -u /opt/translatebot/bot.py
 Restart=on-failure
 RestartSec=10
 NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/translatebot
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target

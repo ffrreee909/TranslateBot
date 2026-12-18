@@ -10,6 +10,10 @@ An open-source multilingual Telegram bot for translation and language learning, 
 
 The bot can serve multiple private Telegram chats. In its default configuration, translation and speech run on the server that hosts the bot, using Qwen 3.5 4B and Piper. Translation and voice quality vary by language. Files are limited to 20 MB and 500,000 characters of extracted text. Large files can take substantial time on CPU-only hardware.
 
+## Resource and abuse controls
+
+Each private chat may have one running or queued operation and up to 12 incoming requests per minute. The bot runs two jobs concurrently, with a total capacity of eight running and queued jobs. PDF documents may contain up to 1,000 pages, with up to 100 scanned pages or embedded DOCX images requiring OCR per document. A separate outgoing Telegram rate limiter reduces flooding. The bot uses outbound long polling and does not expose a public web listener. On a VPS, use SSH public-key authentication and restrict administrative access.
+
 ## Local setup
 
 Install Python 3.11 or newer and [Ollama](https://docs.ollama.com/). Start Ollama, then pull the translation model:

@@ -6,7 +6,7 @@ import os
 import posixpath
 import re
 import signal
-from collections import Counter
+from collections import Counter, OrderedDict
 from contextlib import closing
 from dataclasses import dataclass
 from io import BytesIO
@@ -23,7 +23,7 @@ from PIL import Image, UnidentifiedImageError
 import pypdfium2 as pdfium
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Message, ReplyKeyboardMarkup, ReplyKeyboardRemove, Update
 from telegram.error import TelegramError
-from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
+from telegram.ext import AIORateLimiter, Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
 from speech import CATALOG, VoiceEngine
 
@@ -33,6 +33,14 @@ MAX_FILE = 20_000_000
 MAX_DOCX_XML = 16_000_000
 PART_SIZE = 5_000
 WAIT_FOR_LANGUAGE = 900
+MAX_ACTIVE_JOBS = 2
+MAX_TOTAL_JOBS = 8
+CHAT_REQUESTS_PER_MINUTE = 12
+MAX_TRACKED_CHATS = 4096
+MAX_PENDING_CHATS = 64
+MAX_PENDING_TEXT = 4_000_000
+MAX_PDF_PAGES = 1_000
+MAX_OCR_ITEMS = 100
 NO_TEXT = "[NO_READABLE_TEXT]"
 LANGUAGE_NAME = re.compile(r"[\w .()’'-]{1,60}")
 NUMBER = re.compile(r"\d+(?:(?:[.,]|[ \u00a0\u202f](?=\d{3}(?!\d)))\d+)*")
@@ -83,6 +91,30 @@ class Pending:
     text: str
     return_file: bool
     expires: float
+
+
+@dataclass
+class ChatWindow:
+    started: float
+    requests: int = 0
+    warned: bool = False
+
+
+class RequestLimit(ValueError):
+    pass
+
+
+async def finish_blocking_call(function, *args):
+    task = asyncio.create_task(asyncio.to_thread(function, *args))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        # A running thread cannot be cancelled safely. Hold its job slot until it exits.
+        try:
+            await task
+        except Exception:
+            pass
+        raise
 
 
 def split_text(text: str, part_size: int = PART_SIZE, separators=("\n\n", "\n", " ")):
@@ -229,9 +261,62 @@ class TranslateBot:
         self.model = model
         self.pending: dict[int, Pending] = {}
         self.jobs: dict[int, asyncio.Task] = {}
+        self.chat_windows: OrderedDict[int, ChatWindow] = OrderedDict()
+        self.job_slots = asyncio.Semaphore(MAX_ACTIVE_JOBS)
         self.api_slots = asyncio.Semaphore(1)
         root = os.environ.get("TRANSLATEBOT_VOICE_DIR")
         self.speaker = VoiceEngine(Path(root) if root else Path(__file__).with_name("voices"))
+
+    def admit(self, chat_id: int) -> tuple[bool, bool]:
+        now = monotonic()
+        window = self.chat_windows.get(chat_id)
+        if window is None or now - window.started >= 60:
+            window = ChatWindow(now)
+            self.chat_windows[chat_id] = window
+        self.chat_windows.move_to_end(chat_id)
+        if len(self.chat_windows) > MAX_TRACKED_CHATS:
+            self.chat_windows.popitem(last=False)
+        if window.requests < CHAT_REQUESTS_PER_MINUTE:
+            window.requests += 1
+            return True, False
+        warn = not window.warned
+        window.warned = True
+        return False, warn
+
+    def expire_pending(self):
+        now = monotonic()
+        self.pending = {
+            key: value for key, value in self.pending.items()
+            if value.expires > now or key in self.jobs
+        }
+
+    def pending_has_room(self, chat_id: int, text_length: int = 0) -> bool:
+        other_pending = [value for key, value in self.pending.items() if key != chat_id]
+        return (len(other_pending) < MAX_PENDING_CHATS
+                and sum(len(value.text) for value in other_pending) + text_length <= MAX_PENDING_TEXT)
+
+    async def accepts_message(self, message: Message) -> bool:
+        allowed, warn = self.admit(message.chat_id)
+        if warn:
+            await message.reply_text("Слишком много запросов. Подождите около минуты.")
+        return allowed
+
+    def release_job(self, chat_id: int, task: asyncio.Task):
+        if self.jobs.get(chat_id) is task:
+            self.jobs.pop(chat_id, None)
+
+    async def run_job(self, operation, *args):
+        async with self.job_slots:
+            await operation(*args)
+
+    async def queue_job(self, message: Message, update: Update, context, operation, *args):
+        queued = len(self.jobs) >= MAX_ACTIVE_JOBS
+        chat_id = message.chat_id
+        task = context.application.create_task(self.run_job(operation, *args), update=update)
+        self.jobs[chat_id] = task
+        task.add_done_callback(lambda done: self.release_job(chat_id, done))
+        if queued:
+            await message.reply_text("Запрос добавлен в очередь. Начну, когда освободится место.")
 
     async def ask(self, instruction: str, content: str, *, image: str | None = None,
                   allow_empty: bool = False) -> str:
@@ -273,10 +358,16 @@ class TranslateBot:
         pages = []
         length = 0
         empty = 0
+        scanned = 0
         with pdfium.PdfDocument(data) as document:
+            if len(document) > MAX_PDF_PAGES:
+                raise RequestLimit(f"В PDF больше {MAX_PDF_PAGES} страниц. Разделите его на части.")
             for index in range(len(document)):
                 text, image = pdf_page_content(document, index)
                 if image is not None:
+                    scanned += 1
+                    if scanned > MAX_OCR_ITEMS:
+                        raise RequestLimit("Слишком много страниц скана в PDF. Разделите его на части.")
                     text = await self.read_image(image)
                 if not text:
                     empty += 1
@@ -289,7 +380,7 @@ class TranslateBot:
         return "\n\n".join(pages), empty
 
     async def read_word(self, data: bytes) -> tuple[str, int]:
-        blocks = await asyncio.to_thread(read_docx, data)
+        blocks = await finish_blocking_call(read_docx, data)
         result = []
         recognized = {}
         length = 0
@@ -299,6 +390,8 @@ class TranslateBot:
                 text = block
             else:
                 if block.path not in recognized:
+                    if len(recognized) >= MAX_OCR_ITEMS:
+                        raise RequestLimit("В DOCX слишком много изображений. Разделите файл на части.")
                     try:
                         with Image.open(BytesIO(block.data)) as image:
                             if image.width * image.height > 25_000_000:
@@ -320,7 +413,10 @@ class TranslateBot:
         return "\n".join(result), missing
 
     async def start(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        await update.effective_message.reply_text(
+        message = update.effective_message
+        if not await self.accepts_message(message):
+            return
+        await message.reply_text(
             "Пришлите текст, фотографию или файл TXT, PDF или DOCX. Предел для файла — 20 МБ "
             "и 500 000 символов текста. "
             "Я определю исходный язык и спрошу, на какой язык перевести. "
@@ -331,30 +427,39 @@ class TranslateBot:
     async def cancel(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         chat_id = update.effective_chat.id
         job = self.jobs.get(chat_id)
-        if job is not None:
+        cancelled_job = job is not None and not job.cancelling()
+        if cancelled_job:
             job.cancel()
-        self.pending.pop(chat_id, None)
-        await update.effective_message.reply_text("Текущий запрос отменён.", reply_markup=ReplyKeyboardRemove())
+        pending = self.pending.pop(chat_id, None)
+        allowed, _ = self.admit(chat_id)
+        if allowed or cancelled_job or pending is not None:
+            await update.effective_message.reply_text("Текущий запрос отменён.", reply_markup=ReplyKeyboardRemove())
 
     async def receive(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         message = update.effective_message
         chat_id = update.effective_chat.id
+        if not await self.accepts_message(message):
+            return
         if chat_id in self.jobs:
             await message.reply_text("Запрос ещё обрабатывается. Для отмены используйте /cancel.")
             return
 
-        now = monotonic()
-        self.pending = {key: value for key, value in self.pending.items() if value.expires > now}
+        if len(self.jobs) >= MAX_TOTAL_JOBS:
+            await message.reply_text("Сейчас очередь заполнена. Попробуйте немного позже.")
+            return
+        self.expire_pending()
         pending = self.pending.get(chat_id)
         if pending and message.text:
             target = message.text.strip()
             if not LANGUAGE_NAME.fullmatch(target) or not any(char.isalpha() for char in target):
                 await message.reply_text("Напишите название языка, например «румынский».")
                 return
-            task = self.translate(message, pending, target)
+            await self.queue_job(message, update, context, self.translate, message, pending, target)
         else:
-            task = self.prepare(message)
-        self.jobs[chat_id] = context.application.create_task(task, update=update)
+            if not self.pending_has_room(chat_id):
+                await message.reply_text("Сейчас слишком много материалов ожидают перевода. Попробуйте позже.")
+                return
+            await self.queue_job(message, update, context, self.prepare, message)
 
     async def prepare(self, message: Message):
         chat_id = message.chat_id
@@ -391,7 +496,11 @@ class TranslateBot:
             elif message.photo:
                 await message.reply_text("Распознаю надписи на фотографии…")
                 file = await message.photo[-1].get_file()
-                text = await self.read_image(await file.download_as_bytearray())
+                photo_data = await file.download_as_bytearray()
+                if len(photo_data) > MAX_FILE:
+                    await message.reply_text("Фото больше 20 МБ. Уменьшите его и пришлите снова.")
+                    return
+                text = await self.read_image(photo_data)
                 if not text:
                     await message.reply_text("Не удалось разобрать надписи. Пришлите более чёткое фото.")
                     return
@@ -416,17 +525,32 @@ class TranslateBot:
             )
             if not LANGUAGE_NAME.fullmatch(language):
                 language = "не определён"
-            await message.reply_text(
-                f"Исходный язык — {language}. Выберите язык перевода или напишите его название.",
-                reply_markup=ReplyKeyboardMarkup(
-                    LANGUAGE_CHOICES, resize_keyboard=True, one_time_keyboard=True,
-                ),
-            )
-            self.pending[chat_id] = Pending(text, document is not None, monotonic() + WAIT_FOR_LANGUAGE)
+            self.expire_pending()
+            if not self.pending_has_room(chat_id, len(text)):
+                await message.reply_text("Сейчас слишком много материалов ожидают перевода. Попробуйте позже.")
+                return
+            previous = self.pending.get(chat_id)
+            pending = Pending(text, document is not None, monotonic() + WAIT_FOR_LANGUAGE)
+            self.pending[chat_id] = pending
+            try:
+                await message.reply_text(
+                    f"Исходный язык — {language}. Выберите язык перевода или напишите его название.",
+                    reply_markup=ReplyKeyboardMarkup(
+                        LANGUAGE_CHOICES, resize_keyboard=True, one_time_keyboard=True,
+                    ),
+                )
+            except TelegramError:
+                if previous:
+                    self.pending[chat_id] = previous
+                else:
+                    self.pending.pop(chat_id, None)
+                raise
         except UnicodeDecodeError:
             await message.reply_text("Сохраните файл TXT в кодировке UTF-8 и пришлите его снова.")
         except TextTooLong:
             await message.reply_text("Предел — 500 000 символов. Разделите документ на несколько файлов.")
+        except RequestLimit as error:
+            await message.reply_text(str(error))
         except InvalidDocx:
             await message.reply_text("Документ Word не открывается. Пришлите исправный DOCX без пароля.")
         except pdfium.PdfiumError:
@@ -434,9 +558,6 @@ class TranslateBot:
         except (httpx.HTTPError, TelegramError, ValueError) as error:
             LOG.warning("Source preparation failed (%s)", type(error).__name__)
             await message.reply_text("Не удалось обработать материал. Попробуйте отправить его снова.")
-        finally:
-            self.jobs.pop(chat_id, None)
-
     async def translate(self, message: Message, pending: Pending, target: str):
         chat_id = message.chat_id
         target_name = target.casefold().removeprefix("на ").removesuffix(" язык").strip()
@@ -497,9 +618,6 @@ class TranslateBot:
             LOG.warning("Translation failed (%s)", type(error).__name__)
             pending.expires = monotonic() + WAIT_FOR_LANGUAGE
             await message.reply_text("Не удалось завершить перевод. Повторите название языка, чтобы попробовать ещё раз.")
-        finally:
-            self.jobs.pop(chat_id, None)
-
     async def listen(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         query = update.callback_query
         message = query.message
@@ -507,14 +625,20 @@ class TranslateBot:
             await query.answer("Это сообщение больше недоступно.")
             return
         chat_id = message.chat_id
+        allowed, warn = self.admit(chat_id)
+        if not allowed:
+            if warn:
+                await query.answer("Слишком много запросов. Попробуйте через минуту.")
+            return
         if chat_id in self.jobs:
             await query.answer("Запрос ещё обрабатывается. Подождите или используйте /cancel.")
             return
+        if len(self.jobs) >= MAX_TOTAL_JOBS:
+            await query.answer("Очередь заполнена. Попробуйте немного позже.")
+            return
         await query.answer("Готовлю озвучивание…")
         language = query.data.split(":", 1)[1]
-        self.jobs[chat_id] = context.application.create_task(
-            self.speak_translation(message, language), update=update,
-        )
+        await self.queue_job(message, update, context, self.speak_translation, message, language)
 
     async def speak_translation(self, message: Message, language: str):
         try:
@@ -545,7 +669,7 @@ class TranslateBot:
             else:
                 await message.reply_text("Создаю голосовое сообщение…")
             for index, part in enumerate(parts, 1):
-                audio = await asyncio.to_thread(self.speaker.speak, part, language)
+                audio = await finish_blocking_call(self.speaker.speak, part, language)
                 caption = f"Часть {index} из {len(parts)}" if len(parts) > 1 else None
                 await message.reply_voice(BytesIO(audio), filename="translation.mp3", caption=caption)
                 if index < len(parts):
@@ -553,9 +677,6 @@ class TranslateBot:
         except Exception as error:
             LOG.warning("Speech generation failed (%s)", type(error).__name__)
             await message.reply_text("Не удалось создать голосовое сообщение. Нажмите «Прослушать» ещё раз.")
-        finally:
-            self.jobs.pop(message.chat_id, None)
-
     async def shutdown(self, application: Application):
         await self.client.aclose()
 
@@ -580,7 +701,9 @@ async def log_update_error(update: object, context: ContextTypes.DEFAULT_TYPE):
 
 def build_application(token: str, client: httpx.AsyncClient, model: str) -> Application:
     bot = TranslateBot(client, model)
-    app = Application.builder().token(token).post_init(bot.startup).post_shutdown(bot.shutdown).build()
+    app = (Application.builder().token(token)
+           .rate_limiter(AIORateLimiter(overall_max_rate=25, max_retries=1))
+           .post_init(bot.startup).post_shutdown(bot.shutdown).build())
     private = filters.ChatType.PRIVATE & filters.UpdateType.MESSAGE
     app.add_handler(CommandHandler("start", bot.start, filters=private))
     app.add_handler(CommandHandler("cancel", bot.cancel, filters=private))
