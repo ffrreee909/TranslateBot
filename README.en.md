@@ -50,3 +50,7 @@ TranslateBot is licensed under GPL-3.0. Model weights and external libraries are
 - [Piper text-to-speech](https://github.com/OHF-Voice/piper1-gpl)
 - [Piper voice catalog and individual model cards](https://huggingface.co/rhasspy/piper-voices)
 - [Telegram Bot API](https://core.telegram.org/bots/api)
+
+## Optional cloud deployment
+
+The included Render Blueprint supports a lightweight Gemini backend for translation, OCR, and speech synthesis. Set the Telegram token and a Gemini API key as service secrets. This processing is performed by Google and is subject to Gemini's free-tier quotas. A free Render web service can spin down when idle and may take time to wake. Stop any local instance using the same Telegram token before switching the webhook.

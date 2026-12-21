@@ -26,6 +26,7 @@ from telegram.error import TelegramError
 from telegram.ext import AIORateLimiter, Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
 from speech import CATALOG, VoiceEngine
+from cloud_ai import FreeQuotaExceeded, GeminiBackend
 
 
 MAX_TEXT = 500_000
@@ -48,6 +49,7 @@ LANGUAGE_CHOICES = [["Русский", "Английский", "Румынски
                     ["Украинский", "Французский", "Испанский"]]
 STANDARD_TARGETS = {
     "русский": "Russian (ru)",
+    "russian": "Russian (ru)",
     "английский": "English (en)",
     "румынский": "Romanian (ro)",
     "украинский": "Ukrainian (uk)",
@@ -82,6 +84,10 @@ SUPPORTED_WORD_IMAGES = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tif
 GERMAN_TECHNICAL_USAGE = (
     " In computer terminology, use established German terms such as die CPU, die GPU, "
     "der Grafiktreiber, der Grafikspeicher and unkomprimierter Frame when appropriate."
+)
+RUSSIAN_TECHNICAL_USAGE = (
+    " Use established Russian computer terminology. Translate firmware as «прошивка» "
+    "or «микропрограммное обеспечение», retaining BIOS and UEFI acronyms."
 )
 LOG = logging.getLogger("translatebot")
 
@@ -256,9 +262,10 @@ def pdf_page_content(document: pdfium.PdfDocument, index: int) -> tuple[str, byt
 
 
 class TranslateBot:
-    def __init__(self, client: httpx.AsyncClient, model: str):
+    def __init__(self, client: httpx.AsyncClient, model: str, cloud: GeminiBackend | None = None):
         self.client = client
         self.model = model
+        self.cloud = cloud
         self.pending: dict[int, Pending] = {}
         self.jobs: dict[int, asyncio.Task] = {}
         self.chat_windows: OrderedDict[int, ChatWindow] = OrderedDict()
@@ -320,6 +327,12 @@ class TranslateBot:
 
     async def ask(self, instruction: str, content: str, *, image: str | None = None,
                   allow_empty: bool = False) -> str:
+        if self.cloud:
+            async with self.api_slots:
+                output = await self.cloud.ask(instruction, content, image)
+            if not output and not allow_empty:
+                raise ValueError("Incomplete model response")
+            return output
         message = {"role": "user", "content": content}
         if image is not None:
             message["images"] = [image]
@@ -421,7 +434,9 @@ class TranslateBot:
             "и 500 000 символов текста. "
             "Я определю исходный язык и спрошу, на какой язык перевести. "
             "Под переводом появится кнопка «Прослушать» для озвучивания. "
-            "Перевод выполняется на компьютере, где запущен бот. Команда /cancel отменяет перевод."
+            + ("Перевод и озвучивание обрабатываются через Gemini. У бесплатного API есть лимиты. "
+               if self.cloud else "Перевод выполняется на компьютере, где запущен бот. ")
+            + "Команда /cancel отменяет перевод."
         )
 
     async def cancel(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -555,6 +570,8 @@ class TranslateBot:
             await message.reply_text("Документ Word не открывается. Пришлите исправный DOCX без пароля.")
         except pdfium.PdfiumError:
             await message.reply_text("PDF не открывается. Пришлите исправный PDF без пароля.")
+        except FreeQuotaExceeded:
+            await message.reply_text("Лимит бесплатного Gemini временно исчерпан. Попробуйте позже.")
         except (httpx.HTTPError, TelegramError, ValueError) as error:
             LOG.warning("Source preparation failed (%s)", type(error).__name__)
             await message.reply_text("Не удалось обработать материал. Попробуйте отправить его снова.")
@@ -562,7 +579,10 @@ class TranslateBot:
         chat_id = message.chat_id
         target_name = target.casefold().removeprefix("на ").removesuffix(" язык").strip()
         language = STANDARD_TARGETS.get(target_name, target_name)
-        language_guidance = GERMAN_TECHNICAL_USAGE if language == "German (de)" else ""
+        language_guidance = {
+            "German (de)": GERMAN_TECHNICAL_USAGE,
+            "Russian (ru)": RUSSIAN_TECHNICAL_USAGE,
+        }.get(language, "")
         try:
             await message.reply_text("Перевожу…", reply_markup=ReplyKeyboardRemove())
             result = []
@@ -599,6 +619,8 @@ class TranslateBot:
                 result.append(leading + translated + trailing)
 
             output = "".join(result)
+            if language == "Russian (ru)":
+                output = re.sub(r"\bфермпрограмм", "микропрограмм", output, flags=re.I)
             code = re.search(r"\(([a-z]{2})\)$", language)
             voice_code = code.group(1) if code else language
             if voice_code not in CATALOG:
@@ -614,6 +636,9 @@ class TranslateBot:
             else:
                 await message.reply_text(output, reply_markup=listen_button)
             self.pending.pop(chat_id, None)
+        except FreeQuotaExceeded:
+            pending.expires = monotonic() + WAIT_FOR_LANGUAGE
+            await message.reply_text("Лимит бесплатного Gemini временно исчерпан. Попробуйте позже.")
         except (httpx.HTTPError, TelegramError, ValueError) as error:
             LOG.warning("Translation failed (%s)", type(error).__name__)
             pending.expires = monotonic() + WAIT_FOR_LANGUAGE
@@ -669,11 +694,17 @@ class TranslateBot:
             else:
                 await message.reply_text("Создаю голосовое сообщение…")
             for index, part in enumerate(parts, 1):
-                audio = await finish_blocking_call(self.speaker.speak, part, language)
+                if self.cloud:
+                    async with self.api_slots:
+                        audio = await self.cloud.speak(part, language)
+                else:
+                    audio = await finish_blocking_call(self.speaker.speak, part, language)
                 caption = f"Часть {index} из {len(parts)}" if len(parts) > 1 else None
                 await message.reply_voice(BytesIO(audio), filename="translation.mp3", caption=caption)
                 if index < len(parts):
                     await asyncio.sleep(1)
+        except FreeQuotaExceeded:
+            await message.reply_text("Лимит бесплатного Gemini временно исчерпан. Попробуйте позже.")
         except Exception as error:
             LOG.warning("Speech generation failed (%s)", type(error).__name__)
             await message.reply_text("Не удалось создать голосовое сообщение. Нажмите «Прослушать» ещё раз.")
@@ -681,14 +712,21 @@ class TranslateBot:
         await self.client.aclose()
 
     async def startup(self, application: Application):
-        try:
-            response = await self.client.get("/api/tags", timeout=5)
-            response.raise_for_status()
-            models = {item["name"] for item in response.json()["models"]}
-        except (httpx.HTTPError, ValueError, KeyError) as error:
-            raise SystemExit("Сначала запустите локальный сервер Ollama.") from error
-        if self.model not in models:
-            raise SystemExit(f"Модель {self.model} не загружена в Ollama.")
+        if self.cloud:
+            try:
+                response = await self.client.get(f"/v1beta/models/{self.cloud.model}", timeout=15)
+                response.raise_for_status()
+            except httpx.HTTPError as error:
+                raise SystemExit("Не удалось подтвердить доступ к Gemini.") from error
+        else:
+            try:
+                response = await self.client.get("/api/tags", timeout=5)
+                response.raise_for_status()
+                models = {item["name"] for item in response.json()["models"]}
+            except (httpx.HTTPError, ValueError, KeyError) as error:
+                raise SystemExit("Сначала запустите локальный сервер Ollama.") from error
+            if self.model not in models:
+                raise SystemExit(f"Модель {self.model} не загружена в Ollama.")
         state_file = os.environ.get("TRANSLATEBOT_STATE_FILE")
         if state_file:
             Path(state_file).write_text(json.dumps({"username": application.bot.username}), encoding="utf-8")
@@ -699,8 +737,8 @@ async def log_update_error(update: object, context: ContextTypes.DEFAULT_TYPE):
     LOG.error("Telegram update failed (%s)", type(context.error).__name__)
 
 
-def build_application(token: str, client: httpx.AsyncClient, model: str) -> Application:
-    bot = TranslateBot(client, model)
+def build_application(token: str, client: httpx.AsyncClient, model: str, cloud: GeminiBackend | None = None) -> Application:
+    bot = TranslateBot(client, model, cloud)
     app = (Application.builder().token(token)
            .rate_limiter(AIORateLimiter(overall_max_rate=25, max_retries=1))
            .post_init(bot.startup).post_shutdown(bot.shutdown).build())
@@ -726,14 +764,33 @@ def main():
     for logger in ("httpx", "httpcore", "telegram"):
         logging.getLogger(logger).setLevel(logging.CRITICAL)
     token = require_env("TELEGRAM_BOT_TOKEN")
-    port = int(os.environ.get("TRANSLATEBOT_OLLAMA_PORT", "11434"))
-    model = os.environ.get("TRANSLATEBOT_MODEL", "").strip() or "qwen3.5:4b"
-    client = httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", timeout=300, trust_env=False)
+    cloud = None
+    if os.environ.get("TRANSLATEBOT_BACKEND") == "gemini":
+        model = os.environ.get("TRANSLATEBOT_MODEL") or "gemini-3.5-flash-lite"
+        client = httpx.AsyncClient(
+            base_url="https://generativelanguage.googleapis.com",
+            headers={"x-goog-api-key": require_env("GEMINI_API_KEY"), "Api-Revision": "2026-05-20"},
+            timeout=180, trust_env=False,
+        )
+        cloud = GeminiBackend(client, model, os.environ.get("GEMINI_SPEECH_MODEL") or "gemini-3.8-flash-lite-tts")
+    else:
+        port = int(os.environ.get("TRANSLATEBOT_OLLAMA_PORT", "11434"))
+        model = os.environ.get("TRANSLATEBOT_MODEL", "").strip() or "qwen3.5:4b"
+        client = httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", timeout=300, trust_env=False)
     try:
         stop_signals = None if os.name == "nt" else (signal.SIGINT, signal.SIGTERM)
-        build_application(token, client, model).run_polling(
-            allowed_updates=["message", "callback_query"], stop_signals=stop_signals,
-        )
+        application = build_application(token, client, model, cloud)
+        updates = ["message", "callback_query"]
+        external_url = os.environ.get("RENDER_EXTERNAL_URL")
+        if external_url:
+            application.run_webhook(
+                listen="0.0.0.0", port=int(os.environ.get("PORT", "10000")),
+                url_path="telegram", webhook_url=external_url.rstrip("/") + "/telegram",
+                secret_token=require_env("TELEGRAM_WEBHOOK_SECRET"), allowed_updates=updates,
+                stop_signals=stop_signals, max_connections=10,
+            )
+        else:
+            application.run_polling(allowed_updates=updates, stop_signals=stop_signals)
     except TelegramError as error:
         LOG.error("Не удалось запустить Telegram-бота (%s). Проверьте токен и интернет.",
                   type(error).__name__)

@@ -18,7 +18,7 @@ prepare() {
     install -d -m 0755 "$app_dir"
     install -d -m 0750 -o translatebot -g translatebot "$data_dir"
     install -d -m 0700 "$config_dir"
-    install -m 0644 "$source_dir"/{bot.py,speech.py,voice-models.json,requirements.txt} "$app_dir/"
+    install -m 0644 "$source_dir"/{bot.py,speech.py,cloud_ai.py,voice-models.json,requirements.txt} "$app_dir/"
     python3 -m venv "$app_dir/.venv"
     "$app_dir/.venv/bin/python" -m pip install -r "$app_dir/requirements.txt"
 
