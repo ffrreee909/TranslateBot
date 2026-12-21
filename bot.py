@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import hashlib
 import json
 import logging
 import os
@@ -783,10 +784,11 @@ def main():
         updates = ["message", "callback_query"]
         external_url = os.environ.get("RENDER_EXTERNAL_URL")
         if external_url:
+            webhook_secret = hashlib.sha256(require_env("TELEGRAM_WEBHOOK_SECRET").encode()).hexdigest()
             application.run_webhook(
                 listen="0.0.0.0", port=int(os.environ.get("PORT", "10000")),
                 url_path="telegram", webhook_url=external_url.rstrip("/") + "/telegram",
-                secret_token=require_env("TELEGRAM_WEBHOOK_SECRET"), allowed_updates=updates,
+                secret_token=webhook_secret, allowed_updates=updates,
                 stop_signals=stop_signals, max_connections=10,
             )
         else:
