@@ -3,6 +3,7 @@
 An open-source multilingual Telegram bot for translation and language learning, using local Ollama and Piper models.
 
 - Translate text messages, photos, TXT, PDF, and DOCX files.
+- Translate readable text from public webpages by sending an HTTP or HTTPS link. Pages behind a login or requiring JavaScript may be unavailable; send their text or screenshot instead.
 - Extract text from images, scanned PDF pages, and embedded Word images.
 - Choose a target language and receive a written translation. Longer translations are delivered as a TXT file.
 - Listen to translations through a button that generates playable voice messages in Telegram. Voice models are available for 20 languages.

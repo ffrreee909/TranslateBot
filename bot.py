@@ -28,6 +28,7 @@ from telegram.ext import AIORateLimiter, Application, CallbackQueryHandler, Comm
 
 from speech import CATALOG, VoiceEngine
 from cloud_ai import FreeQuotaExceeded, GeminiBackend
+from web_page import PageError, read_web_page, web_link
 
 
 MAX_TEXT = 500_000
@@ -431,7 +432,7 @@ class TranslateBot:
         if not await self.accepts_message(message):
             return
         await message.reply_text(
-            "Пришлите текст, фотографию или файл TXT, PDF или DOCX. Предел для файла — 20 МБ "
+            "Пришлите текст, ссылку на сайт, фотографию или файл TXT, PDF или DOCX. Предел для файла — 20 МБ "
             "и 500 000 символов текста. "
             "Я определю исходный язык и спрошу, на какой язык перевести. "
             "Под переводом появится кнопка «Прослушать» для озвучивания. "
@@ -465,7 +466,7 @@ class TranslateBot:
             return
         self.expire_pending()
         pending = self.pending.get(chat_id)
-        if pending and message.text:
+        if pending and message.text and not web_link(message.text):
             target = message.text.strip()
             if not LANGUAGE_NAME.fullmatch(target) or not any(char.isalpha() for char in target):
                 await message.reply_text("Напишите название языка, например «румынский».")
@@ -481,6 +482,7 @@ class TranslateBot:
         chat_id = message.chat_id
         try:
             document = message.document
+            link = web_link(message.text or "")
             if document:
                 name = (document.file_name or "").lower()
                 if not name.endswith((".txt", ".pdf", ".docx")):
@@ -520,6 +522,9 @@ class TranslateBot:
                 if not text:
                     await message.reply_text("Не удалось разобрать надписи. Пришлите более чёткое фото.")
                     return
+            elif link:
+                await message.reply_text("Читаю текст веб-страницы…")
+                text = await finish_blocking_call(read_web_page, link)
             else:
                 text = message.text or ""
 
@@ -566,6 +571,8 @@ class TranslateBot:
         except TextTooLong:
             await message.reply_text("Предел — 500 000 символов. Разделите документ на несколько файлов.")
         except RequestLimit as error:
+            await message.reply_text(str(error))
+        except PageError as error:
             await message.reply_text(str(error))
         except InvalidDocx:
             await message.reply_text("Документ Word не открывается. Пришлите исправный DOCX без пароля.")
