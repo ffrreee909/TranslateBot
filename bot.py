@@ -23,7 +23,7 @@ import httpx
 from PIL import Image, UnidentifiedImageError
 import pypdfium2 as pdfium
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Message, ReplyKeyboardMarkup, Update
-from telegram.error import TelegramError
+from telegram.error import NetworkError, TelegramError
 from telegram.ext import AIORateLimiter, Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
 from speech import CATALOG, VoiceEngine
@@ -274,20 +274,22 @@ class TranslateBot:
         self.pending: dict[int, Pending] = {}
         self.jobs: dict[int, asyncio.Task] = {}
         self.chat_windows: OrderedDict[int, ChatWindow] = OrderedDict()
+        self.control_windows: OrderedDict[int, ChatWindow] = OrderedDict()
         self.job_slots = asyncio.Semaphore(MAX_ACTIVE_JOBS)
         self.api_slots = asyncio.Semaphore(1)
         root = os.environ.get("TRANSLATEBOT_VOICE_DIR")
         self.speaker = VoiceEngine(Path(root) if root else Path(__file__).with_name("voices"))
 
-    def admit(self, chat_id: int) -> tuple[bool, bool]:
+    def admit(self, chat_id: int, *, control: bool = False) -> tuple[bool, bool]:
+        windows = self.control_windows if control else self.chat_windows
         now = monotonic()
-        window = self.chat_windows.get(chat_id)
+        window = windows.get(chat_id)
         if window is None or now - window.started >= 60:
             window = ChatWindow(now)
-            self.chat_windows[chat_id] = window
-        self.chat_windows.move_to_end(chat_id)
-        if len(self.chat_windows) > MAX_TRACKED_CHATS:
-            self.chat_windows.popitem(last=False)
+            windows[chat_id] = window
+        windows.move_to_end(chat_id)
+        if len(windows) > MAX_TRACKED_CHATS:
+            windows.popitem(last=False)
         if window.requests < CHAT_REQUESTS_PER_MINUTE:
             window.requests += 1
             return True, False
@@ -311,6 +313,20 @@ class TranslateBot:
         allowed, warn = self.admit(message.chat_id)
         if warn:
             await message.reply_text("Слишком много запросов. Подождите около минуты.")
+        return allowed
+
+    async def reply_control(self, message: Message, text: str):
+        try:
+            await message.reply_text(text, reply_markup=CONTROL_KEYBOARD)
+        except NetworkError:
+            LOG.warning("Telegram control reply failed; retrying")
+            await asyncio.sleep(1)
+            await message.reply_text(text, reply_markup=CONTROL_KEYBOARD)
+
+    async def accepts_control(self, message: Message) -> bool:
+        allowed, warn = self.admit(message.chat_id, control=True)
+        if warn:
+            await self.reply_control(message, "Слишком много команд. Подождите около минуты.")
         return allowed
 
     def release_job(self, chat_id: int, task: asyncio.Task):
@@ -433,13 +449,13 @@ class TranslateBot:
     async def start(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         message = update.effective_message
         context.user_data['paused'] = False
-        allowed, _ = self.admit(message.chat_id)
-        if not allowed:
+        LOG.info("Telegram Start received")
+        if not await self.accepts_control(message):
             return
         if message.text == START_BUTTON:
-            await message.reply_text('Бот активен.', reply_markup=CONTROL_KEYBOARD)
+            await self.reply_control(message, 'Бот активен.')
             return
-        await message.reply_text(
+        await self.reply_control(message,
             "Пришлите текст, ссылку на сайт, фотографию или файл TXT, PDF или DOCX. Предел для файла — 20 МБ "
             "и 500 000 символов текста. "
             "Я определю исходный язык и спрошу, на какой язык перевести. "
@@ -447,21 +463,19 @@ class TranslateBot:
             + ("Перевод и озвучивание обрабатываются через Gemini. У бесплатного API есть лимиты. "
                if self.cloud else "Перевод выполняется на компьютере, где запущен бот. ")
             + "Команда /cancel отменяет перевод.",
-            reply_markup=CONTROL_KEYBOARD,
         )
 
     async def stop(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data['paused'] = True
+        LOG.info("Telegram Stop received")
         chat_id = update.effective_chat.id
         job = self.jobs.get(chat_id)
         if job is not None and not job.done():
             job.cancel()
         self.pending.pop(chat_id, None)
-        allowed, _ = self.admit(chat_id)
-        if not allowed:
+        if not await self.accepts_control(update.effective_message):
             return
-        await update.effective_message.reply_text(
-            'Бот на паузе. Нажми «Старт», чтобы продолжить.', reply_markup=CONTROL_KEYBOARD)
+        await self.reply_control(update.effective_message, 'Бот на паузе. Нажми «Старт», чтобы продолжить.')
 
     async def cancel(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         chat_id = update.effective_chat.id
@@ -748,13 +762,7 @@ class TranslateBot:
         await self.client.aclose()
 
     async def startup(self, application: Application):
-        if self.cloud:
-            try:
-                response = await self.client.get(f"/v1beta/models/{self.cloud.model}", timeout=15)
-                response.raise_for_status()
-            except httpx.HTTPError as error:
-                raise SystemExit("Не удалось подтвердить доступ к Gemini.") from error
-        else:
+        if not self.cloud:
             try:
                 response = await self.client.get("/api/tags", timeout=5)
                 response.raise_for_status()
@@ -799,7 +807,7 @@ def require_env(name: str) -> str:
 
 
 def main():
-    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s %(message)s")
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
     for logger in ("httpx", "httpcore", "telegram"):
         logging.getLogger(logger).setLevel(logging.CRITICAL)
     token = require_env("TELEGRAM_BOT_TOKEN")
@@ -827,7 +835,7 @@ def main():
                 listen="0.0.0.0", port=int(os.environ.get("PORT", "10000")),
                 url_path="telegram", webhook_url=external_url.rstrip("/") + "/telegram",
                 secret_token=webhook_secret, allowed_updates=updates,
-                stop_signals=stop_signals, max_connections=10,
+                stop_signals=stop_signals, max_connections=10, bootstrap_retries=3,
             )
         else:
             application.run_polling(allowed_updates=updates, stop_signals=stop_signals)
