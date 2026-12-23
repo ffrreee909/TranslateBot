@@ -159,6 +159,44 @@ class LimitTests(unittest.IsolatedAsyncioTestCase):
         await self.worker.start(update, self.context)
         self.assertFalse(self.context.user_data['paused'])
 
+    async def test_album_preserves_photo_order_and_empty_photo(self):
+        self.worker.read_image = AsyncMock(side_effect=lambda data: data.decode())
+        self.worker.ask = AsyncMock(side_effect=lambda instruction, text: (
+            "English" if instruction.startswith("Identify the language") else f"Translated {text}"
+        ))
+        for message_id, contents in [(13, b"third"), (11, b"first"), (12, b""),
+                                     (15, b"fifth"), (14, b"fourth")]:
+            file = SimpleNamespace(download_as_bytearray=AsyncMock(return_value=contents))
+            photo = SimpleNamespace(file_size=len(contents), get_file=AsyncMock(return_value=file))
+            source = make_message(50, photo=[photo])
+            source.media_group_id = "album1"
+            source.message_id = message_id
+            await self.worker.receive(SimpleNamespace(effective_message=source, effective_chat=SimpleNamespace(id=50)), self.context)
+        with patch.object(bot, "ALBUM_IDLE_SECONDS", 0):
+            await self.worker.jobs[50]
+        self.assertEqual(self.worker.pending[50].photos, ["first", "", "third", "fourth", "fifth"])
+        self.assertNotIn(50, self.worker.albums)
+        answer = make_message(50, text="русский")
+        await self.worker.receive(SimpleNamespace(effective_message=answer, effective_chat=SimpleNamespace(id=50)), self.context)
+        await self.worker.jobs[50]
+        result = answer.reply_text.await_args.args[0]
+        self.assertEqual(result, "Фото 1\nTranslated first\n\nФото 2\nТекст не распознан.\n\nФото 3\nTranslated third\n\nФото 4\nTranslated fourth\n\nФото 5\nTranslated fifth")
+        self.assertNotIn(50, self.worker.pending)
+
+    async def test_album_rejects_more_than_five_photos(self):
+        first = None
+        for message_id in range(6):
+            source = make_message(51, photo=[SimpleNamespace()])
+            source.media_group_id = "album2"
+            source.message_id = message_id
+            first = first or source
+            await self.worker.receive(SimpleNamespace(effective_message=source, effective_chat=SimpleNamespace(id=51)), self.context)
+        with patch.object(bot, "ALBUM_IDLE_SECONDS", 0):
+            await self.worker.jobs[51]
+        self.assertIn("5 фотографий", first.reply_text.await_args.args[0])
+        self.assertNotIn(51, self.worker.pending)
+        self.assertNotIn(51, self.worker.albums)
+
 
 if __name__ == "__main__":
     unittest.main()
