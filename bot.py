@@ -29,6 +29,7 @@ from telegram.ext import AIORateLimiter, Application, CallbackQueryHandler, Comm
 from speech import CATALOG, VoiceEngine
 from cloud_ai import FreeQuotaExceeded, GeminiBackend
 from web_page import PageError, read_web_page, web_link
+from user_stats import UserStats, owner_keyboard
 
 
 MAX_TEXT = 500_000
@@ -331,11 +332,11 @@ class TranslateBot:
 
     async def reply_control(self, message: Message, text: str):
         try:
-            await message.reply_text(text, reply_markup=CONTROL_KEYBOARD)
+            await message.reply_text(text, reply_markup=owner_keyboard(message.chat_id, CONTROL_KEYBOARD))
         except NetworkError:
             LOG.warning("Telegram control reply failed; retrying")
             await asyncio.sleep(1)
-            await message.reply_text(text, reply_markup=CONTROL_KEYBOARD)
+            await message.reply_text(text, reply_markup=owner_keyboard(message.chat_id, CONTROL_KEYBOARD))
 
     async def accepts_control(self, message: Message) -> bool:
         allowed, warn = self.admit(message.chat_id, control=True)
@@ -503,7 +504,7 @@ class TranslateBot:
         self.albums.pop(chat_id, None)
         allowed, _ = self.admit(chat_id)
         if allowed or cancelled_job or pending is not None:
-            await update.effective_message.reply_text("Текущий запрос отменён.", reply_markup=CONTROL_KEYBOARD)
+            await update.effective_message.reply_text("Текущий запрос отменён.", reply_markup=owner_keyboard(chat_id, CONTROL_KEYBOARD))
 
     async def receive(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         message = update.effective_message
@@ -521,7 +522,7 @@ class TranslateBot:
         if not await self.accepts_message(message):
             return
         if context.user_data.get('paused'):
-            await message.reply_text('Бот на паузе. Нажми «Старт».', reply_markup=CONTROL_KEYBOARD)
+            await message.reply_text('Бот на паузе. Нажми «Старт».', reply_markup=owner_keyboard(chat_id, CONTROL_KEYBOARD))
             return
         if chat_id in self.jobs:
             await message.reply_text("Запрос ещё обрабатывается. Для отмены используйте /cancel.")
@@ -683,9 +684,9 @@ class TranslateBot:
             prefix = f"Получено фотографий: {len(photos)}. " if photos is not None else ""
             await message.reply_text(
                 f"{prefix}Исходный язык — {language}. Выберите язык перевода или напишите его название.",
-                reply_markup=ReplyKeyboardMarkup(
+                reply_markup=owner_keyboard(chat_id, ReplyKeyboardMarkup(
                     LANGUAGE_CHOICES + [[START_BUTTON, STOP_BUTTON]], resize_keyboard=True, is_persistent=True,
-                ),
+                )),
             )
         except TelegramError:
             if previous:
@@ -702,7 +703,7 @@ class TranslateBot:
             "Russian (ru)": RUSSIAN_TECHNICAL_USAGE,
         }.get(language, "")
         try:
-            await message.reply_text("Перевожу…", reply_markup=CONTROL_KEYBOARD)
+            await message.reply_text("Перевожу…", reply_markup=owner_keyboard(chat_id, CONTROL_KEYBOARD))
             sections = []
             texts = pending.photos if pending.photos is not None else [pending.text]
             for index, source in enumerate(texts, 1):
@@ -868,6 +869,7 @@ def build_application(token: str, client: httpx.AsyncClient, model: str, cloud: 
     app = (Application.builder().token(token)
            .rate_limiter(AIORateLimiter(overall_max_rate=25, max_retries=1))
            .post_init(bot.startup).post_shutdown(bot.shutdown).build())
+    UserStats("TranslateBot").install_ptb(app)
     private = filters.ChatType.PRIVATE & filters.UpdateType.MESSAGE
     app.add_handler(CommandHandler("start", bot.start, filters=private))
     app.add_handler(CommandHandler("cancel", bot.cancel, filters=private))
