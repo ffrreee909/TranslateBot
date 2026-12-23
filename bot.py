@@ -22,7 +22,7 @@ from defusedxml.common import DefusedXmlException
 import httpx
 from PIL import Image, UnidentifiedImageError
 import pypdfium2 as pdfium
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Message, ReplyKeyboardMarkup, ReplyKeyboardRemove, Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Message, ReplyKeyboardMarkup, Update
 from telegram.error import TelegramError
 from telegram.ext import AIORateLimiter, Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
@@ -47,6 +47,9 @@ MAX_OCR_ITEMS = 100
 NO_TEXT = "[NO_READABLE_TEXT]"
 LANGUAGE_NAME = re.compile(r"[\w .()’'-]{1,60}")
 NUMBER = re.compile(r"\d+(?:(?:[.,]|[ \u00a0\u202f](?=\d{3}(?!\d)))\d+)*")
+START_BUTTON = "▶️ Старт"
+STOP_BUTTON = "⏹ Стоп"
+CONTROL_KEYBOARD = ReplyKeyboardMarkup([[START_BUTTON, STOP_BUTTON]], resize_keyboard=True, is_persistent=True)
 LANGUAGE_CHOICES = [["Русский", "Английский", "Румынский"],
                     ["Украинский", "Французский", "Испанский"]]
 STANDARD_TARGETS = {
@@ -429,7 +432,12 @@ class TranslateBot:
 
     async def start(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         message = update.effective_message
-        if not await self.accepts_message(message):
+        context.user_data['paused'] = False
+        allowed, _ = self.admit(message.chat_id)
+        if not allowed:
+            return
+        if message.text == START_BUTTON:
+            await message.reply_text('Бот активен.', reply_markup=CONTROL_KEYBOARD)
             return
         await message.reply_text(
             "Пришлите текст, ссылку на сайт, фотографию или файл TXT, PDF или DOCX. Предел для файла — 20 МБ "
@@ -438,8 +446,22 @@ class TranslateBot:
             "Под переводом появится кнопка «Прослушать» для озвучивания. "
             + ("Перевод и озвучивание обрабатываются через Gemini. У бесплатного API есть лимиты. "
                if self.cloud else "Перевод выполняется на компьютере, где запущен бот. ")
-            + "Команда /cancel отменяет перевод."
+            + "Команда /cancel отменяет перевод.",
+            reply_markup=CONTROL_KEYBOARD,
         )
+
+    async def stop(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        context.user_data['paused'] = True
+        chat_id = update.effective_chat.id
+        job = self.jobs.get(chat_id)
+        if job is not None and not job.done():
+            job.cancel()
+        self.pending.pop(chat_id, None)
+        allowed, _ = self.admit(chat_id)
+        if not allowed:
+            return
+        await update.effective_message.reply_text(
+            'Бот на паузе. Нажми «Старт», чтобы продолжить.', reply_markup=CONTROL_KEYBOARD)
 
     async def cancel(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         chat_id = update.effective_chat.id
@@ -450,12 +472,15 @@ class TranslateBot:
         pending = self.pending.pop(chat_id, None)
         allowed, _ = self.admit(chat_id)
         if allowed or cancelled_job or pending is not None:
-            await update.effective_message.reply_text("Текущий запрос отменён.", reply_markup=ReplyKeyboardRemove())
+            await update.effective_message.reply_text("Текущий запрос отменён.", reply_markup=CONTROL_KEYBOARD)
 
     async def receive(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         message = update.effective_message
         chat_id = update.effective_chat.id
         if not await self.accepts_message(message):
+            return
+        if context.user_data.get('paused'):
+            await message.reply_text('Бот на паузе. Нажми «Старт».', reply_markup=CONTROL_KEYBOARD)
             return
         if chat_id in self.jobs:
             await message.reply_text("Запрос ещё обрабатывается. Для отмены используйте /cancel.")
@@ -557,7 +582,7 @@ class TranslateBot:
                 await message.reply_text(
                     f"Исходный язык — {language}. Выберите язык перевода или напишите его название.",
                     reply_markup=ReplyKeyboardMarkup(
-                        LANGUAGE_CHOICES, resize_keyboard=True, one_time_keyboard=True,
+                        LANGUAGE_CHOICES + [[START_BUTTON, STOP_BUTTON]], resize_keyboard=True, is_persistent=True,
                     ),
                 )
             except TelegramError:
@@ -592,7 +617,7 @@ class TranslateBot:
             "Russian (ru)": RUSSIAN_TECHNICAL_USAGE,
         }.get(language, "")
         try:
-            await message.reply_text("Перевожу…", reply_markup=ReplyKeyboardRemove())
+            await message.reply_text("Перевожу…", reply_markup=CONTROL_KEYBOARD)
             result = []
             for part in split_text(pending.text):
                 core = part.strip()
@@ -658,6 +683,9 @@ class TranslateBot:
             await query.answer("Это сообщение больше недоступно.")
             return
         chat_id = message.chat_id
+        if context.user_data.get('paused'):
+            await query.answer('Бот на паузе. Нажми «Старт».')
+            return
         allowed, warn = self.admit(chat_id)
         if not allowed:
             if warn:
@@ -753,6 +781,9 @@ def build_application(token: str, client: httpx.AsyncClient, model: str, cloud: 
     private = filters.ChatType.PRIVATE & filters.UpdateType.MESSAGE
     app.add_handler(CommandHandler("start", bot.start, filters=private))
     app.add_handler(CommandHandler("cancel", bot.cancel, filters=private))
+    app.add_handler(CommandHandler("stop", bot.stop, filters=private))
+    app.add_handler(MessageHandler(private & filters.Text([START_BUTTON]), bot.start))
+    app.add_handler(MessageHandler(private & filters.Text([STOP_BUTTON]), bot.stop))
     app.add_handler(CallbackQueryHandler(bot.listen, pattern=r"^listen:(?:[a-z]{2}|auto)$"))
     app.add_handler(MessageHandler(private & (filters.TEXT | filters.PHOTO | filters.Document.ALL)
                                    & ~filters.COMMAND, bot.receive))

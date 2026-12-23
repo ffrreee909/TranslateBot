@@ -36,7 +36,7 @@ class LimitTests(unittest.IsolatedAsyncioTestCase):
             transport=httpx.MockTransport(respond),
         )
         self.worker = bot.TranslateBot(self.client, "test")
-        self.context = SimpleNamespace(application=SimpleNamespace(
+        self.context = SimpleNamespace(user_data={}, application=SimpleNamespace(
             create_task=lambda coro, **kwargs: asyncio.create_task(coro),
         ))
 
@@ -140,6 +140,24 @@ class LimitTests(unittest.IsolatedAsyncioTestCase):
             await self.worker.listen(update, self.context)
             await self.worker.jobs[10]
         self.worker.speak_translation.assert_awaited_once_with(update.callback_query.message, "de")
+
+
+    async def test_stop_pauses_translation_and_cancels_job(self):
+        mention = make_message(55, text=bot.STOP_BUTTON)
+        update = SimpleNamespace(effective_message=mention, effective_chat=SimpleNamespace(id=55))
+        async def slow():
+            await asyncio.sleep(10)
+        await self.worker.queue_job(mention, update, self.context, slow)
+        task = self.worker.jobs[55]
+        await self.worker.stop(update, self.context)
+        await asyncio.gather(task, return_exceptions=True)
+        self.assertTrue(self.context.user_data['paused'])
+        self.assertNotIn(55, self.worker.jobs)
+        await self.worker.receive(update, self.context)
+        self.assertNotIn(55, self.worker.jobs)
+        mention.text = bot.START_BUTTON
+        await self.worker.start(update, self.context)
+        self.assertFalse(self.context.user_data['paused'])
 
 
 if __name__ == "__main__":
