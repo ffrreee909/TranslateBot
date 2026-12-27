@@ -29,7 +29,7 @@ from telegram.ext import AIORateLimiter, Application, CallbackQueryHandler, Comm
 from speech import CATALOG, VoiceEngine
 from cloud_ai import FreeQuotaExceeded, GeminiBackend
 from web_page import PageError, read_web_page, web_link
-from user_stats import UserStats, owner_keyboard
+from user_stats import UserStats, is_stats_owner, owner_keyboard
 
 
 MAX_TEXT = 500_000
@@ -482,6 +482,10 @@ class TranslateBot:
         )
 
     async def stop(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        if not is_stats_owner(update.effective_chat.id):
+            if await self.accepts_control(update.effective_message):
+                await self.reply_control(update.effective_message, 'Эта кнопка доступна владельцу.')
+            return
         context.user_data['paused'] = True
         LOG.info("Telegram Stop received")
         chat_id = update.effective_chat.id

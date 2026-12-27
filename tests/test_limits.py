@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import threading
 import unittest
 from types import SimpleNamespace
@@ -149,7 +150,8 @@ class LimitTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(10)
         await self.worker.queue_job(mention, update, self.context, slow)
         task = self.worker.jobs[55]
-        await self.worker.stop(update, self.context)
+        with patch.dict(os.environ, {'STATS_OWNER_ID': '55'}):
+            await self.worker.stop(update, self.context)
         await asyncio.gather(task, return_exceptions=True)
         self.assertTrue(self.context.user_data['paused'])
         self.assertNotIn(55, self.worker.jobs)
@@ -158,6 +160,21 @@ class LimitTests(unittest.IsolatedAsyncioTestCase):
         mention.text = bot.START_BUTTON
         await self.worker.start(update, self.context)
         self.assertFalse(self.context.user_data['paused'])
+
+    async def test_owner_controls_hidden_for_other_users(self):
+        from telegram import ReplyKeyboardMarkup, ReplyKeyboardRemove
+        from user_stats import owner_keyboard, STATS_BUTTON
+        with patch.dict(os.environ, {'STATS_OWNER_ID': '55'}):
+            self.assertIsInstance(owner_keyboard(56, bot.CONTROL_KEYBOARD), ReplyKeyboardRemove)
+            owner_menu = owner_keyboard(55, bot.CONTROL_KEYBOARD)
+            self.assertEqual(owner_menu.keyboard[-1][0].text, STATS_BUTTON)
+            language_menu = ReplyKeyboardMarkup(bot.LANGUAGE_CHOICES + [[bot.START_BUTTON, bot.STOP_BUTTON]])
+            public_menu = owner_keyboard(56, language_menu)
+            self.assertEqual([[button.text for button in row] for row in public_menu.keyboard], bot.LANGUAGE_CHOICES)
+            message = make_message(56, text=bot.STOP_BUTTON)
+            update = SimpleNamespace(effective_message=message, effective_chat=SimpleNamespace(id=56))
+            await self.worker.stop(update, self.context)
+            self.assertFalse(self.context.user_data.get('paused', False))
 
     async def test_album_preserves_photo_order_and_empty_photo(self):
         self.worker.read_image = AsyncMock(side_effect=lambda data: data.decode())
