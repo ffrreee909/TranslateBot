@@ -176,6 +176,19 @@ class LimitTests(unittest.IsolatedAsyncioTestCase):
             await self.worker.stop(update, self.context)
             self.assertFalse(self.context.user_data.get('paused', False))
 
+    async def test_image_dialogue_preserves_formatting(self):
+        original = r"[Speaker 1] Hello\n\n[Speaker 2] Hi\n\n[Speaker 3] Welcome"
+        translation = r"[Speaker 1] Hello\n\n[Speaker 2] Hi\n\n[Speaker 3] Welcome"
+        self.worker.ask = AsyncMock(side_effect=[original, translation])
+        source = await self.worker.read_image(b"image")
+        self.assertEqual(source.split("\n\n"), [
+            "[Speaker 1] Hello", "[Speaker 2] Hi", "[Speaker 3] Welcome",
+        ])
+        message = make_message(50)
+        await self.worker.translate(message, bot.Pending(source, False, 200, image_source=True), "English")
+        self.assertEqual(message.reply_text.await_args.args[0], source)
+        self.assertIn("same sequence", self.worker.ask.await_args.args[0])
+
     async def test_album_preserves_photo_order_and_empty_photo(self):
         self.worker.read_image = AsyncMock(side_effect=lambda data: data.decode())
         self.worker.ask = AsyncMock(side_effect=lambda instruction, text: (
