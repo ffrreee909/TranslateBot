@@ -179,7 +179,7 @@ class LimitTests(unittest.IsolatedAsyncioTestCase):
     async def test_image_dialogue_preserves_formatting(self):
         original = r"[Speaker 1] Hello\n\n[Speaker 2] Hi\n\n[Speaker 3] Welcome"
         translation = r"[Speaker 1] Hello\n\n[Speaker 2] Hi\n\n[Speaker 3] Welcome"
-        self.worker.ask = AsyncMock(side_effect=[original, translation])
+        self.worker.ask = AsyncMock(side_effect=[original, json.dumps(["[Speaker 1]", "[Speaker 2]", "[Speaker 3]"]), translation])
         source = await self.worker.read_image(b"image")
         self.assertEqual(source.split("\n\n"), [
             "[Speaker 1] Hello", "[Speaker 2] Hi", "[Speaker 3] Welcome",
@@ -188,6 +188,12 @@ class LimitTests(unittest.IsolatedAsyncioTestCase):
         await self.worker.translate(message, bot.Pending(source, False, 200, image_source=True), "English")
         self.assertEqual(message.reply_text.await_args.args[0], source)
         self.assertIn("same sequence", self.worker.ask.await_args.args[0])
+
+    async def test_image_dialogue_review_keeps_same_character(self):
+        source = "[Speaker 1] Hello\n\n[Speaker 2] I'm speaking again"
+        self.worker.ask = AsyncMock(side_effect=[source, json.dumps(["[Speaker 1]", "[Speaker 1]"])])
+        self.assertEqual(await self.worker.read_image(b"image"),
+                         "[Speaker 1] Hello\n\n[Speaker 1] I'm speaking again")
 
     async def test_image_dialogue_retries_changed_speaker_order(self):
         source = "[Speaker 1] Hello\n\n[Speaker 2] Hi\n\n[Speaker 1] Goodbye"
