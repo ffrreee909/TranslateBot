@@ -161,7 +161,20 @@ def split_text(text: str, part_size: int = PART_SIZE, separators=("\n\n", "\n", 
 
 
 def normalize_image_line_breaks(text: str) -> str:
-    return text.replace(r"\r\n", "\n").replace(r"\n", "\n").replace(r"\r", "\n")
+    stripped = text.strip()
+    if stripped.startswith('[' + '"') or stripped.startswith('"'):
+        try:
+            decoded = json.loads(stripped)
+            if isinstance(decoded, str):
+                text = decoded
+            elif isinstance(decoded, list) and all(isinstance(item, str) for item in decoded):
+                text = "\n\n".join(decoded)
+        except ValueError:
+            pass
+    text = text.replace(r"\r\n", "\n").replace(r"\n", "\n").replace(r"\r", "\n")
+    if DIALOGUE_ROLE.search(text) and text.rstrip().endswith('"]'):
+        text = text.rstrip()[:-2].rstrip()
+    return text
 
 
 def decode_text(data: bytes) -> str:
@@ -434,7 +447,9 @@ class TranslateBot:
                     "Review the speaker identification in the supplied comic transcription against "
                     "the image. Pay special attention to the same character across different panels "
                     "and speech balloons. A continuous monologue has one speaker number. Follow "
-                    "balloon tails, appearance and dialogue continuity. In the provided order, "
+                    "balloon tails, appearance and dialogue continuity. Do not assume an off-frame character "
+                    "is a new speaker; an off-frame tail pointing toward a known character belongs to them. "
+                    "In the provided order, "
                     "return a JSON array containing exactly one bracketed role label for each "
                     "existing label, such as [\"[Speaker 1]\", \"[Speaker 1]\", \"[Speaker 2]\"]. "
                     "Never translate or repeat the dialogue. For an unclear speaker use [Speaker unknown]. "

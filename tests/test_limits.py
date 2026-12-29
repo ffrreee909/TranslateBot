@@ -189,6 +189,11 @@ class LimitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(message.reply_text.await_args.args[0], source)
         self.assertIn("same sequence", self.worker.ask.await_args.args[0])
 
+    def test_image_dialogue_removes_json_envelope(self):
+        turns = ["[Speaker 1] Hello", "[Speaker 2] Hi"]
+        self.assertEqual(bot.normalize_image_line_breaks(json.dumps(turns)), "\n\n".join(turns))
+        self.assertEqual(bot.normalize_image_line_breaks(turns[0] + '"]'), turns[0])
+
     async def test_image_dialogue_review_keeps_same_character(self):
         source = "[Speaker 1] Hello\n\n[Speaker 2] I'm speaking again"
         self.worker.ask = AsyncMock(side_effect=[source, json.dumps(["[Speaker 1]", "[Speaker 1]"])])
