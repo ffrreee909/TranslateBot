@@ -189,6 +189,15 @@ class LimitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(message.reply_text.await_args.args[0], source)
         self.assertIn("same sequence", self.worker.ask.await_args.args[0])
 
+    async def test_image_dialogue_retries_changed_speaker_order(self):
+        source = "[Speaker 1] Hello\n\n[Speaker 2] Hi\n\n[Speaker 1] Goodbye"
+        wrong_order = "[Speaker 2] Hi\n\n[Speaker 1] Hello"
+        self.worker.ask = AsyncMock(side_effect=[wrong_order, source])
+        message = make_message(50)
+        await self.worker.translate(message, bot.Pending(source, False, 200, image_source=True), "English")
+        self.assertEqual(message.reply_text.await_args.args[0], source)
+        self.assertEqual(self.worker.ask.await_count, 2)
+
     async def test_album_preserves_photo_order_and_empty_photo(self):
         self.worker.read_image = AsyncMock(side_effect=lambda data: data.decode())
         self.worker.ask = AsyncMock(side_effect=lambda instruction, text: (

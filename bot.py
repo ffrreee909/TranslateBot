@@ -50,6 +50,7 @@ ALBUM_IDLE_SECONDS = 3.0
 ALBUM_WAIT_SECONDS = 10.0
 NO_TEXT = "[NO_READABLE_TEXT]"
 LANGUAGE_NAME = re.compile(r"[\w .()’'-]{1,60}")
+DIALOGUE_ROLE = re.compile(r"(?m)^\[(?:Speaker (?:\d+|unknown)|Narration|Thought)\]")
 NUMBER = re.compile(r"\d+(?:(?:[.,]|[ \u00a0\u202f](?=\d{3}(?!\d)))\d+)*")
 START_BUTTON = "▶️ Старт"
 STOP_BUTTON = "⏹ Стоп"
@@ -401,7 +402,11 @@ class TranslateBot:
     async def read_image(self, data: bytes) -> str:
         text = await self.ask(
             "Transcribe the readable text in the image in its original language and reading order. "
-            "For manga, manhwa, comics and illustrated conversations, first determine the reading "
+            "If the image is a comic or manga, the required output for each balloon is one paragraph "
+            "in this exact form: [Speaker 1] original text, then [Speaker 2] original text, etc. "
+            "Use the same number when the same character speaks again. This format is mandatory "
+            "even when the characters have no visible names. For manga, manhwa, comics and "
+            "illustrated conversations, first determine the reading "
             "direction from the layout: Japanese manga often reads right to left, Korean webtoons "
             "usually top to bottom. Follow panel sequence, speech-balloon placement and tails; "
             "read every balloon completely before the next. Start each separate speech or thought "
@@ -725,7 +730,8 @@ class TranslateBot:
         if image_source:
             language_guidance += (
                 " For dialogue, retain each original turn in the same sequence and its speaker "
-                "number. Translate speaker, narration and thought labels into the target language. "
+                "number. Keep bracketed Speaker, Narration and Thought labels exactly as in the source, "
+                "including their numbers. Translate the speech itself. "
                 "Do not combine turns or assign an unknown speaker. Use natural conversational "
                 "language, preserve meaning and tone, and separate turns with real blank lines."
             )
@@ -740,6 +746,19 @@ class TranslateBot:
                     return
                 if image_source:
                     translated = normalize_image_line_breaks(translated)
+                    roles = DIALOGUE_ROLE.findall(source)
+                    if roles and DIALOGUE_ROLE.findall(translated) != roles:
+                        translated = normalize_image_line_breaks(await self.ask(
+                            f"Translate the text into {language}. Preserve each bracketed role marker "
+                            "exactly, in its original order, at the start of a separate paragraph. "
+                            "Do not omit or merge any paragraph. Return only the translation.", source,
+                        ))
+                        if DIALOGUE_ROLE.findall(translated) != roles:
+                            raise ValueError("Dialogue roles or order changed during translation")
+                    if language == "Russian (ru)":
+                        translated = re.sub(r"\[Speaker (\d+)\]", r"Персонаж \1:", translated)
+                        translated = translated.replace("[Speaker unknown]", "Неизвестный персонаж:")
+                        translated = translated.replace("[Narration]", "Автор:").replace("[Thought]", "Мысли:")
                 if pending.photos is not None:
                     translated = f"Фото {index}\n{translated.strip() or 'Текст не распознан.'}"
                 sections.append(translated)
